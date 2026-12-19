@@ -3,6 +3,10 @@ import { test } from 'node:test';
 import { webcrypto } from 'node:crypto';
 import { handleWorkerRequest } from '../examples/worker/worker.core.mjs';
 
+// Node 18 requires --experimental-global-webcrypto for the Web Crypto global.
+// Keep the Worker runtime dependency available when tests import node:crypto directly.
+if (!globalThis.crypto) Object.defineProperty(globalThis, 'crypto', { configurable: true, value: webcrypto });
+
 const manifestUrl = 'https://cdn.example.test/example.wasm.json';
 
 async function createKeys() {
