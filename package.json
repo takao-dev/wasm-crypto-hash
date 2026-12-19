@@ -1,6 +1,6 @@
 {
   "name": "wasm-crypto-hash",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "Ultra-fast WebAssembly cryptographic suite for browsers, Node.js, and Cloudflare Workers (workerd): SHA-2/3, BLAKE3, KMAC, SHAKE, ChaCha20-Poly1305, XChaCha20, Post-Quantum (ML-KEM/ML-DSA), Argon2, TOTP, BIP-39, Shamir SSS, and hardware KMS signing.",
   "main": "./dist/lib/index.js",
   "module": "./dist/lib/index.js",

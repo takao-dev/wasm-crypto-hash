@@ -6,6 +6,8 @@ const require = createRequire(import.meta.url);
 if (!globalThis.crypto) Object.defineProperty(globalThis, 'crypto', {configurable:true,value:webcrypto});
 const api = require('../dist/lib/index.js');
 const {fetchAndInstantiateWasm} = require('../dist/lib/remoteWasmLoader.js');
+const fetchWithAllowedTestOrigin = (url, meta = {}, importObject = {}, options = {}) =>
+ fetchAndInstantiateWasm(url, meta, importObject, { allowedOrigins: ['https://example.invalid'], ...options });
 const {keccakSponge256} = require('../dist/lib/keccakSponge.js');
 const {canonicalizeWasmForSigning} = require('../dist/lib/util.js');
 const {WASMInterface} = require('../dist/lib/WASMInterface.js');
@@ -123,28 +125,28 @@ test('remote WASM pins apply to JSON and binary, signatures and HMAC fail closed
  try {
   for (const format of [true,false]) {
    json=format;
-   assert.ok(await fetchAndInstantiateWasm('https://example.invalid/a.wasm',{sha256:pin}) instanceof WebAssembly.Instance);
-   await assert.rejects(()=>fetchAndInstantiateWasm('https://example.invalid/a.wasm',{sha256:'0'.repeat(64)}),/mismatch/);
-   await assert.rejects(()=>fetchAndInstantiateWasm('https://example.invalid/a.wasm',{hmac:'bad'}),/key is required/);
-   await assert.rejects(()=>fetchAndInstantiateWasm('https://example.invalid/a.wasm',{sig:'bad'}),/key is required/);
-   await assert.rejects(()=>fetchAndInstantiateWasm('https://example.invalid/a.wasm'),/Trusted/);
+   assert.ok(await fetchWithAllowedTestOrigin('https://example.invalid/a.wasm',{sha256:pin}) instanceof WebAssembly.Instance);
+   await assert.rejects(()=>fetchWithAllowedTestOrigin('https://example.invalid/a.wasm',{sha256:'0'.repeat(64)}),/mismatch/);
+   await assert.rejects(()=>fetchWithAllowedTestOrigin('https://example.invalid/a.wasm',{hmac:'bad'}),/key is required/);
+   await assert.rejects(()=>fetchWithAllowedTestOrigin('https://example.invalid/a.wasm',{sig:'bad'}),/key is required/);
+   await assert.rejects(()=>fetchWithAllowedTestOrigin('https://example.invalid/a.wasm'),/Trusted/);
   }
   globalThis.__WASM_HMAC_KEY=Buffer.from('synthetic-hmac-test-key').toString('base64');
   const hmac=createHmac('sha256',Buffer.from(globalThis.__WASM_HMAC_KEY,'base64')).update(wasm).digest('base64');
   json=true;
-  assert.ok(await fetchAndInstantiateWasm('https://example.invalid/a.wasm',{hmac}) instanceof WebAssembly.Instance);
-  await assert.rejects(()=>fetchAndInstantiateWasm('https://example.invalid/a.wasm',{hmac:'bad'}),/HMAC verification/);
+  assert.ok(await fetchWithAllowedTestOrigin('https://example.invalid/a.wasm',{hmac}) instanceof WebAssembly.Instance);
+  await assert.rejects(()=>fetchWithAllowedTestOrigin('https://example.invalid/a.wasm',{hmac:'bad'}),/HMAC verification/);
   const keys=generateKeyPairSync('rsa',{modulusLength:2048});
   const pubKey=keys.publicKey.export({type:'spki',format:'pem'});
-  await assert.rejects(()=>fetchAndInstantiateWasm('https://example.invalid/a.wasm',{sha256:pin},{},{pubKey}),/signature is required/);
+  await assert.rejects(()=>fetchWithAllowedTestOrigin('https://example.invalid/a.wasm',{sha256:pin},{},{pubKey}),/signature is required/);
   container={...container,name:'test',sig_algo:'pkcs1'};
   container.sig=sign('sha256',canonicalizeWasmForSigning(container),keys.privateKey).toString('base64');
-  assert.ok(await fetchAndInstantiateWasm('https://example.invalid/a.wasm',{}, {},{pubKey}) instanceof WebAssembly.Instance);
+  assert.ok(await fetchWithAllowedTestOrigin('https://example.invalid/a.wasm',{}, {},{pubKey}) instanceof WebAssembly.Instance);
   container.name='tampered';
-  await assert.rejects(()=>fetchAndInstantiateWasm('https://example.invalid/a.wasm',{}, {},{pubKey}),/verification failed/);
+  await assert.rejects(()=>fetchWithAllowedTestOrigin('https://example.invalid/a.wasm',{}, {},{pubKey}),/verification failed/);
   json=false;
   const signature=sign('sha256',wasm,keys.privateKey).toString('base64');
-  assert.ok(await fetchAndInstantiateWasm('https://example.invalid/a.wasm',{sig:signature,sig_algo:'pkcs1'},{},{pubKey}) instanceof WebAssembly.Instance);
+  assert.ok(await fetchWithAllowedTestOrigin('https://example.invalid/a.wasm',{sig:signature,sig_algo:'pkcs1'},{},{pubKey}) instanceof WebAssembly.Instance);
  } finally {
   globalThis.fetch=originalFetch;
   if(oldHmac===undefined)delete globalThis.__WASM_HMAC_KEY;else globalThis.__WASM_HMAC_KEY=oldHmac;
@@ -162,18 +164,18 @@ test('remote WASM loader applies response-size and request-time limits', async (
    return new Response(new Uint8Array(9), { headers: { 'Content-Type': 'application/wasm' } });
   };
   await assert.rejects(
-   () => fetchAndInstantiateWasm('https://example.invalid/a.wasm', { sha256: pin }, {}, { maxResponseBytes: 8 }),
+   () => fetchWithAllowedTestOrigin('https://example.invalid/a.wasm', { sha256: pin }, {}, { maxResponseBytes: 8 }),
    /response exceeds the configured size limit/,
   );
   await assert.rejects(
-   () => fetchAndInstantiateWasm('https://example.invalid/a.wasm', { sha256: pin }, {}, { maxResponseBytes: 65 * 1024 * 1024 }),
+   () => fetchWithAllowedTestOrigin('https://example.invalid/a.wasm', { sha256: pin }, {}, { maxResponseBytes: 65 * 1024 * 1024 }),
    /maxResponseBytes/,
   );
   globalThis.fetch = async (_url, { signal }) => new Promise((_, reject) => {
    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
   await assert.rejects(
-   () => fetchAndInstantiateWasm('https://example.invalid/a.wasm', { sha256: pin }, {}, { timeoutMs: 5 }),
+   () => fetchWithAllowedTestOrigin('https://example.invalid/a.wasm', { sha256: pin }, {}, { timeoutMs: 5 }),
    /timed out/,
   );
  } finally {

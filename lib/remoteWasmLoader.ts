@@ -9,6 +9,8 @@ export type WasmMeta = {
 };
 
 export type WasmFetchOptions = {
+  /** Trusted HTTPS origins configured by the caller; the requested URL must match one exactly. */
+  allowedOrigins: readonly string[];
   pubKey?: string;
   /** Abort the request and body read after this many milliseconds. Defaults to 30 seconds. */
   timeoutMs?: number;
@@ -19,6 +21,45 @@ export type WasmFetchOptions = {
 const DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const ABSOLUTE_MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30_000;
+const MAX_ALLOWED_ORIGINS = 32;
+
+function validateWasmTarget(url: string, allowedOrigins: readonly string[] | undefined): URL {
+  if (!Array.isArray(allowedOrigins) || allowedOrigins.length < 1 || allowedOrigins.length > MAX_ALLOWED_ORIGINS) {
+    throw new Error(`allowedOrigins must contain between 1 and ${MAX_ALLOWED_ORIGINS} trusted HTTPS origins`);
+  }
+
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    throw new Error('WASM URL must be an absolute HTTPS URL');
+  }
+  if (target.protocol !== 'https:' || target.username || target.password) {
+    throw new Error('WASM URL must be an absolute HTTPS URL without credentials');
+  }
+
+  const trustedOrigins = new Set<string>();
+  for (const originValue of allowedOrigins) {
+    if (typeof originValue !== 'string') throw new Error('allowedOrigins entries must be HTTPS origins');
+    let origin: URL;
+    try {
+      origin = new URL(originValue);
+    } catch {
+      throw new Error('allowedOrigins entries must be HTTPS origins without paths');
+    }
+    if (
+      origin.protocol !== 'https:' || origin.username || origin.password ||
+      origin.pathname !== '/' || origin.search || origin.hash ||
+      (originValue !== origin.origin && originValue !== `${origin.origin}/`)
+    ) {
+      throw new Error('allowedOrigins entries must be HTTPS origins without paths');
+    }
+    trustedOrigins.add(origin.origin);
+  }
+
+  if (!trustedOrigins.has(target.origin)) throw new Error('WASM URL origin is not in the trusted allowlist');
+  return target;
+}
 
 async function readBoundedResponse(res: Response, maxBytes: number): Promise<Uint8Array> {
   const contentLength = Number(res.headers.get('content-length'));
@@ -61,8 +102,9 @@ async function readBoundedResponse(res: Response, maxBytes: number): Promise<Uin
 }
 
 /** Apply caller-owned trust requirements to decoded bytes in every response format. */
-export async function fetchAndInstantiateWasm(url: string, meta: WasmMeta = {}, importObject: any = {}, opts: WasmFetchOptions = {}): Promise<WebAssembly.Instance> {
+export async function fetchAndInstantiateWasm(url: string, meta: WasmMeta = {}, importObject: any = {}, opts: WasmFetchOptions = { allowedOrigins: [] }): Promise<WebAssembly.Instance> {
   meta = { ...meta };
+  const target = validateWasmTarget(url, opts.allowedOrigins);
   const globals: any = typeof globalThis !== 'undefined' ? globalThis : {};
   const pub = opts.pubKey || globals.__WASM_SIG_PUBKEY;
   const hmacKey = globals.__WASM_HMAC_KEY;
@@ -87,7 +129,10 @@ export async function fetchAndInstantiateWasm(url: string, meta: WasmMeta = {}, 
   let res: Response;
   let responseBytes: Uint8Array;
   try {
-    res = await fetch(url, { signal: controller.signal, redirect: 'error' });
+    res = await fetch(target.href, { signal: controller.signal, redirect: 'error' });
+    if (res.redirected || (res.url && new URL(res.url).origin !== target.origin)) {
+      throw new Error('WASM response origin changed unexpectedly');
+    }
     if (!res.ok) throw new Error(`Failed to fetch WASM from ${url}: ${res.status}`);
     responseBytes = await readBoundedResponse(res, maxResponseBytes);
   } finally {
@@ -95,7 +140,7 @@ export async function fetchAndInstantiateWasm(url: string, meta: WasmMeta = {}, 
   }
 
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
-  const isJson = new URL(url, 'https://localhost/').pathname.endsWith('.wasm.json') || contentType.includes('application/json');
+  const isJson = target.pathname.endsWith('.wasm.json') || contentType.includes('application/json');
   let container: any;
   let bytes: Uint8Array;
   if (isJson) {
