@@ -2,8 +2,18 @@
 
 All notable changes to `wasm-crypto-hash` will be documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Compatibility changes are called out in each release entry; read them before upgrading.
+
+## [1.0.2] - 2026-12-20
+
+### Breaking security changes
+- Remote WASM loading now requires a caller-configured `allowedOrigins` list and rejects non-HTTPS targets, credentials, off-list origins, redirects, and changed response origins. Update every `fetchAndInstantiateWasm` call before upgrading.
+- AES-KW now uses authenticated native wrapping, and the ML-KEM/ML-DSA APIs use the runtime's actual primitives and versioned package-specific formats. Existing unauthenticated wrapped keys, classical-only keys, and ciphertexts may be incompatible; follow `SECURITY_CHANGES.md` before migrating data.
+
+### Security
+- Apply caller-owned pin and signature requirements to decoded remote WASM bytes before cache use, including JSON responses.
+- Use the complete official English BIP-39 word list and validate custom dictionaries for exactly 2048 unique NFKD words.
 
 ## [1.0.1] - 2026-11-11
 
